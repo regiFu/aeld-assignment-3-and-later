@@ -167,6 +167,7 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
         default:
             close(fd);
             if (waitpid(pid, &status, 0) == -1) {
+                perror("Error waitpid");
                 return false;
             }
             // Check if the child process terminated normally
