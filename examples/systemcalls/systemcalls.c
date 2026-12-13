@@ -1,4 +1,11 @@
 #include "systemcalls.h"
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+
 
 /**
  * @param cmd the command to execute with system()
@@ -16,8 +23,19 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
+    int ret;
 
-    return true;
+    ret = system(cmd);
+
+    if (ret == -1) {
+        return false;
+    }
+    // Both termination and execution is successful
+    if (WIFEXITED(ret) && WEXITSTATUS(ret) == 0) {
+        return true;
+    }
+
+    return false;
 }
 
 /**
@@ -47,7 +65,7 @@ bool do_exec(int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    // command[count] = command[count];
 
 /*
  * TODO:
@@ -58,6 +76,34 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
+    pid_t pid;
+    int status;
+    fflush(stdout);
+
+    if (command[0][0] != '/') {
+        fprintf(stderr, "Error: command[0] must be an absolute path\n");
+        return false;
+    }
+
+    pid = fork();
+    if (pid == -1) {
+        return false;
+    }
+    else if (pid == 0) {
+        execv(command[0], command);
+        perror("execv failed");
+        // conventional command not found
+        _exit(127);
+    }
+
+    if (waitpid(pid, &status, 0) == -1) {
+        return false;
+    }
+    // Check if the child process terminated normally
+    else if (WIFEXITED(status)) {
+        // An exit code of zero indicated successful execution
+        return WEXITSTATUS(status) == 0;
+    }
 
     va_end(args);
 
@@ -82,7 +128,8 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    // command[count] = command[count];
+     va_end(args);
 
 
 /*
@@ -92,8 +139,42 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *   The rest of the behaviour is same as do_exec()
  *
 */
+    pid_t pid;
+    int status;
+    int fd;
 
-    va_end(args);
+    fd = open(outputfile, O_WRONLY|O_TRUNC|O_CREAT, 0644);
+    fflush(stdout);
 
-    return true;
+    if (fd < 0) {
+        perror("Error open");
+        return false;
+    }
+    switch (pid = fork()) {
+        case -1:
+            perror("Error fork");
+            close(fd);
+            return false;
+        case 0:
+            if (dup2(fd, STDOUT_FILENO) == -1) {
+                perror("Error dup2");
+                _exit(127);
+            }
+            close(fd);
+            execv(command[0], command);
+            perror("Error execvp");
+            _exit(127);
+        default:
+            close(fd);
+            if (waitpid(pid, &status, 0) == -1) {
+                return false;
+            }
+            // Check if the child process terminated normally
+            else if (WIFEXITED(status)) {
+                // An exit code of zero indicated successful execution
+                return WEXITSTATUS(status) == 0;
+            }
+    }
+   
+    return false;
 }
